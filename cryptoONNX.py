@@ -41,8 +41,8 @@ class ONNXEncryptor:
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
         # Cifratura RSA delle chiavi disabilitata per i test: le chiavi viaggiano in chiaro
-        # self.enc_aes_key = self._rsa_encrypt(self.key)
-        # self.enc_hmac_key = self._rsa_encrypt(self.hmac_key)
+        self.enc_aes_key = self._rsa_encrypt(self.key)
+        self.enc_hmac_key = self._rsa_encrypt(self.hmac_key)
  
     def _ctr_encrypt(self, data_numpy: np.ndarray, iv) -> bytes:
         """AES-CTR di un tensore, senza padding: CTR cifra anche un ultimo blocco parziale
@@ -97,21 +97,21 @@ class ONNXEncryptor:
     def _encrypt_biases(self, data_numpy: np.ndarray, iv) -> np.ndarray:
         return np.frombuffer(self._ctr_encrypt(data_numpy, iv), dtype=np.uint32)
 
-    # def _rsa_encrypt(self, plaintext: bytes) -> bytes:
-    #         ct_be = self.pub.encrypt(
-    #             plaintext,
-    #             padding.OAEP(
-    #                 mgf=padding.MGF1(algorithm=hashes.SHA256()),
-    #                 algorithm=hashes.SHA256(),
-    #                 label=None,
-    #             ),
-    #         )
-    #         return ct_be[::-1]
-
     def _rsa_encrypt(self, plaintext: bytes) -> bytes:
-        m = int.from_bytes(plaintext, "little")
-        c = pow(m, self.e, self.n)
-        return c.to_bytes(128, "little")
+            ct_be = self.pub.encrypt(
+                plaintext,
+                padding.OAEP(
+                    mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                    algorithm=hashes.SHA256(),
+                    label=None,
+                ),
+            )
+            return ct_be[::-1]
+
+    # def _rsa_encrypt(self, plaintext: bytes) -> bytes:
+    #     m = int.from_bytes(plaintext, "little")
+    #     c = pow(m, self.e, self.n)
+    #     return c.to_bytes(128, "little")
  
     def process_graph(self, graph: gs.Graph) -> gs.Graph:
         """
@@ -127,11 +127,11 @@ class ONNXEncryptor:
  
         # Chiavi in chiaro (test). Per tornare alle chiavi cifrate con RSA, riattivare
         # anche le righe enc_aes_key / enc_hmac_key in __init__.
-        graph.hmac_key = self.hmac_key_hex
-        graph.aes_key = self.key_hex
+        # graph.hmac_key = self.hmac_key_hex
+        # graph.aes_key = self.key_hex
 
-        # graph.hmac_key = self.enc_hmac_key.hex()
-        # graph.aes_key = self.enc_aes_key.hex()
+        graph.hmac_key = self.enc_hmac_key.hex()
+        graph.aes_key = self.enc_aes_key.hex()
  
         for node in graph.nodes:
             if len(node.inputs) > 1:
