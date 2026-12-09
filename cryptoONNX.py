@@ -40,14 +40,14 @@ class ONNXEncryptor:
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
         )
-        # Cifratura RSA delle chiavi disabilitata per i test: le chiavi viaggiano in chiaro
+        # RSA-encrypt the session keys before they are attached to the graph
         self.enc_aes_key = self._rsa_encrypt(self.key)
         self.enc_hmac_key = self._rsa_encrypt(self.hmac_key)
  
     def _ctr_encrypt(self, data_numpy: np.ndarray, iv) -> bytes:
-        """AES-CTR di un tensore, senza padding: CTR cifra anche un ultimo blocco parziale
-        (usa solo i primi byte del keystream). Se la dimensione non è multipla di 16 byte
-        stampa le informazioni sul tensore."""
+        """AES-CTR encryption of a tensor, without padding: CTR also encrypts a final partial block
+        (using only the first bytes of the keystream). If the size is not a multiple of 16 bytes,
+        information about the tensor is printed."""
         raw_bytes = data_numpy.tobytes()
         n = len(raw_bytes)
 
@@ -69,15 +69,15 @@ class ONNXEncryptor:
         return encrypted_data
 
     def _ctr_bytes(self, raw: bytes, iv) -> bytes:
-        """AES-CTR su byte grezzi: cifrare e decifrare sono la stessa operazione."""
+        """AES-CTR on raw bytes: encryption and decryption are the same operation."""
         cipher = Cipher(algorithms.AES(self.key), modes.CTR(iv), backend=self.backend)
         encryptor = cipher.encryptor()
         return encryptor.update(raw) + encryptor.finalize()
 
     def broadcast_encrypted(self, encrypted: np.ndarray, iv, new_shape) -> np.ndarray:
-        """Costante già cifrata da espandere a `new_shape`: decifra, espande il chiaro e ricifra
-        il vettore intero con lo stesso IV, come un unico flusso CTR. Restituisce un array con lo
-        stesso dtype di `encrypted` e forma `new_shape`."""
+        """Broadcast an already-encrypted constant to `new_shape`: decrypt, broadcast the plaintext and
+        re-encrypt the whole array with the same IV as a single CTR stream. Returns an array with the
+        same dtype as `encrypted` and shape `new_shape`."""
         dtype = encrypted.dtype
         plain = np.frombuffer(self._ctr_bytes(encrypted.tobytes(), iv), dtype=dtype).reshape(encrypted.shape)
         expanded = np.ascontiguousarray(np.broadcast_to(plain, new_shape))
@@ -85,8 +85,8 @@ class ONNXEncryptor:
         return np.frombuffer(new_cipher, dtype=dtype).reshape(new_shape).copy()
 
     def _compute_hmac(self, iv: bytes, encrypted: np.ndarray) -> bytes:
-        """HMAC-SHA256 su IV || tensore cifrato: lega l'IV al cifrato, così un IV
-        alterato o scambiato con quello di un altro tensore fa fallire la verifica."""
+        """HMAC-SHA256 over IV || encrypted tensor: binds the IV to the ciphertext, so an IV that is
+        tampered with or swapped with another tensor's IV makes verification fail."""
         mac = hmac.new(self.hmac_key, bytes(iv), hashlib.sha256)
         mac.update(np.ascontiguousarray(encrypted).tobytes())
         return mac.digest()
@@ -115,18 +115,18 @@ class ONNXEncryptor:
  
     def process_graph(self, graph: gs.Graph) -> gs.Graph:
         """
-        Prende un oggetto gs.Graph, cifra i pesi e aggiunge come attributo ai nodi HMAAC sui pesi.
+        Takes a gs.Graph, encrypts the weights and attaches the weight HMACs to the nodes as attributes.
         """
  
         print(f"hmac_key = {self.hmac_key}")
         print(f"Key = {self.key}")
  
-        #Aggiunta delle due chiavi al grafo come attributo python
+        # Attach both keys to the graph as Python attributes
  
         print("Adding keys...")
  
-        # Chiavi in chiaro (test). Per tornare alle chiavi cifrate con RSA, riattivare
-        # anche le righe enc_aes_key / enc_hmac_key in __init__.
+        # Plaintext keys (testing only): to use them, uncomment these two lines
+        # and comment out the RSA-encrypted assignments below.
         # graph.hmac_key = self.hmac_key_hex
         # graph.aes_key = self.key_hex
 
